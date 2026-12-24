@@ -1,0 +1,50 @@
+# Runs the whole app on one machine, for local checks and Selenium tests.
+# Kubernetes uses its own YAML files instead of this one.
+name: mini-store
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: store
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-localtestonly}
+      POSTGRES_DB: store
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U store"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  product-service:
+    build: ./product-service
+    environment:
+      DATABASE_URL: postgresql+psycopg://store:${DB_PASSWORD:-localtestonly}@postgres:5432/store
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  order-service:
+    build: ./order-service
+    environment:
+      DATABASE_URL: postgresql+psycopg://store:${DB_PASSWORD:-localtestonly}@postgres:5432/store
+      PRODUCT_SERVICE_URL: http://product-service:5001
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    environment:
+      PRODUCT_SERVICE_URL: http://product-service:5001
+      ORDER_SERVICE_URL: http://order-service:5002
+      APP_VERSION: "1.0"
+    ports:
+      - "5000:5000"
+    depends_on:
+      - product-service
+      - order-service
+
+volumes:
+  db-data:

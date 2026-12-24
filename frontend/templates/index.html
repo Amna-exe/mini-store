@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Products</h2>
+{% if products is none %}
+<p class="error" id="error">Product service is unavailable</p>
+{% else %}
+<table id="products">
+  <tr><th>Product</th><th>Price</th><th>Stock</th><th>Order</th></tr>
+  {% for p in products %}
+  <tr class="product" id="product-{{ p.id }}">
+    <td>{{ p.name }}</td>
+    <td>${{ p.price }}</td>
+    <td class="stock">{{ p.stock }}</td>
+    <td>
+      <form method="post" action="/orders">
+        <input type="hidden" name="product_id" value="{{ p.id }}">
+        <input name="customer" placeholder="Your name" aria-label="Your name" maxlength="100" required>
+        <input name="quantity" type="number" min="1" max="1000" value="1" aria-label="Quantity" required>
+        <button type="submit">Buy</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Latest orders</h2>
+{% if placed %}<p class="success" id="success">Order #{{ placed }} placed</p>{% endif %}
+{% if orders is none %}
+<p class="error" id="error">Order service is unavailable</p>
+{% elif not orders %}
+<p id="no-orders">No orders yet</p>
+{% else %}
+<table id="orders">
+  <tr><th>Order</th><th>Customer</th><th>Product</th><th>Quantity</th><th>Total</th></tr>
+  {% for o in orders %}
+  <tr class="order" id="order-{{ o.id }}">
+    <td>#{{ o.id }}</td><td>{{ o.customer }}</td><td>{{ o.product_name }}</td>
+    <td>{{ o.quantity }}</td><td>${{ o.total }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}

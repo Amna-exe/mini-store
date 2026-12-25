@@ -50,7 +50,7 @@ def test_buying_reduces_the_stock(browser, store_url):
 
 def test_out_of_stock_product_cannot_be_bought(browser, store_url):
     buy(browser, store_url, product_id=4, customer="Too Late")
-    assert wait_for(browser, "error").text == "Not enough stock"
+    assert wait_for(browser, "error").text == "Sold out"
 
 
 def test_name_is_required(browser, store_url):

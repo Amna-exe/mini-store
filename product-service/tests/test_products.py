@@ -29,7 +29,7 @@ def test_unknown_product_returns_404(client):
 def test_reserve_reduces_stock(client):
     response = client.post("/products/1/reserve", json={"quantity": 3})
     assert response.status_code == 200
-    assert client.get("/products/1").get_json()["stock"] == 998
+    assert client.get("/products/1").get_json()["stock"] == 997
 
 
 def test_cannot_reserve_out_of_stock_product(client):

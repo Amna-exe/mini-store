@@ -1,0 +1,84 @@
+# Products and stock.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: product-service
+  namespace: mini-store
+spec:
+  # No replica count here: the HPA in 30-hpa.yaml decides it.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0   # never remove an old pod before a new one is ready
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: product-service
+  template:
+    metadata:
+      labels:
+        app: product-service
+      annotations:   # Prometheus uses these to find the pod
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "5001"
+        prometheus.io/path: /metrics
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: product-service
+          # Jenkins replaces BUILD_TAG with the build number.
+          image: ammnna11/mini-store-product-service:BUILD_TAG
+          ports:
+            - containerPort: 5001
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: password
+            - name: DATABASE_URL
+              value: postgresql+psycopg://store:$(DB_PASSWORD)@postgres:5432/store
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 5001
+            periodSeconds: 3
+            timeoutSeconds: 3
+            failureThreshold: 40
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 5001
+            periodSeconds: 5
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5001
+            periodSeconds: 15
+            timeoutSeconds: 10
+            failureThreshold: 4
+          lifecycle:
+            preStop:   # finish current requests before stopping
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 96Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: product-service
+  namespace: mini-store
+spec:
+  selector:
+    app: product-service
+  ports:
+    - port: 5001

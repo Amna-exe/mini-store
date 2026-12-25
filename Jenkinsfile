@@ -121,6 +121,45 @@ pipeline {
                 }
             }
         }
+
+        stage('Kubernetes Deployment') {
+            steps {
+                sh '''
+                    kubectl get nodes
+
+                    # Put this build's number into the image names.
+                    rm -rf k8s-ready && cp -r k8s k8s-ready
+                    sed -i "s/BUILD_TAG/$BUILD_NUMBER/g" k8s-ready/*.yaml
+
+                    kubectl apply -f k8s-ready/00-namespace.yaml
+                    # Create a random database password, the first time only.
+                    if ! kubectl -n mini-store get secret postgres-secret > /dev/null 2>&1; then
+                        tr -d '\\n' < /proc/sys/kernel/random/uuid |
+                            kubectl -n mini-store create secret generic postgres-secret --from-file=password=/dev/stdin
+                    fi
+                    kubectl apply -f k8s-ready/
+
+                    for d in postgres product-service order-service frontend; do
+                        kubectl -n mini-store rollout status deployment/$d --timeout=240s
+                    done
+                '''
+                sh '''
+                    kubectl get pv
+                    kubectl -n mini-store get deployments,pods,services,pvc,hpa -o wide
+                    curl -fsS --retry 10 --retry-delay 3 --retry-all-errors http://localhost:30080/health
+                    curl -fsS http://localhost:30080/ | grep Laptop
+                    curl -fsS http://localhost:30080/orders | grep "Latest orders"
+                '''
+            }
+            post {
+                failure {
+                    sh '''
+                        kubectl -n mini-store get pods || true
+                        kubectl -n mini-store get events --sort-by=.lastTimestamp | tail -30 || true
+                    '''
+                }
+            }
+        }
     }
 
     post {

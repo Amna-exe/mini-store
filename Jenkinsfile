@@ -92,6 +92,35 @@ pipeline {
                 always { sh 'docker logout' }
             }
         }
+
+        stage('Functional Tests') {
+            environment {
+                DOCKERHUB = credentials('dockerhub')
+                COMPOSE_FILE = 'docker-compose.test.yml'
+            }
+            steps {
+                sh '''
+                    rm -rf functional-reports && mkdir functional-reports
+                    export HOST_USER="$(id -u):$(id -g)"
+                    docker compose down -v --remove-orphans
+                    docker compose build tests
+                    docker compose run --rm tests
+                '''
+            }
+            post {
+                always {
+                    sh '''
+                        docker compose logs --no-color > functional-reports/containers.log || true
+                        docker compose down -v --remove-orphans || true
+                    '''
+                    junit testResults: 'functional-reports/results.xml', allowEmptyResults: true
+                    archiveArtifacts artifacts: 'functional-reports/*', allowEmptyArchive: true
+                    publishHTML([reportName: 'Selenium Report', reportDir: 'functional-reports',
+                                 reportFiles: 'index.html', keepAll: true,
+                                 alwaysLinkToLastBuild: true, allowMissing: true])
+                }
+            }
+        }
     }
 
     post {

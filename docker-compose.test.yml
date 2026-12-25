@@ -1,0 +1,74 @@
+# Used by the Jenkins "Functional Tests" stage. Starts the images that were just
+# built, a Chrome browser, and a container that runs the Selenium tests.
+name: mini-store-test
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: store
+      POSTGRES_PASSWORD: testonly
+      POSTGRES_DB: store
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U store"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  product-service:
+    image: ${DOCKERHUB_USR}/mini-store-product-service:${BUILD_NUMBER}
+    environment:
+      DATABASE_URL: postgresql+psycopg://store:testonly@postgres:5432/store
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5001/ready')"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  order-service:
+    image: ${DOCKERHUB_USR}/mini-store-order-service:${BUILD_NUMBER}
+    environment:
+      DATABASE_URL: postgresql+psycopg://store:testonly@postgres:5432/store
+      PRODUCT_SERVICE_URL: http://product-service:5001
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5002/ready')"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  frontend:
+    image: ${DOCKERHUB_USR}/mini-store-frontend:${BUILD_NUMBER}
+    environment:
+      PRODUCT_SERVICE_URL: http://product-service:5001
+      ORDER_SERVICE_URL: http://order-service:5002
+    depends_on:
+      product-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  selenium:
+    image: selenium/standalone-chrome:latest
+    shm_size: 1gb
+
+  tests:
+    build: ./functional-tests
+    user: "${HOST_USER:-1000:1000}"
+    volumes:
+      - ./functional-reports:/reports
+    depends_on:
+      frontend:
+        condition: service_healthy
+      selenium:
+        condition: service_started

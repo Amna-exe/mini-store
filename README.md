@@ -22,3 +22,4 @@ Then open port 5000. Stop it and delete its data with `docker compose down -v`.
 
     docker run --rm -v "$PWD/product-service:/src:ro" python:3.13-slim \
       sh -c "cp -r /src /app && cd /app && pip install -q -r requirements-dev.txt && pytest"
+Built automatically by Jenkins.

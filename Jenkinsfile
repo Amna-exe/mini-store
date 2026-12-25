@@ -3,6 +3,13 @@ pipeline {
 
     triggers { githubPush() }
 
+    parameters {
+        booleanParam(name: 'RUN_CLEANUP', defaultValue: true,
+                     description: 'Remove everything at the end of the pipeline')
+        string(name: 'CLEANUP_DELAY_MINUTES', defaultValue: '10',
+               description: 'How long to wait before cleaning up')
+    }
+
     options {
         skipDefaultCheckout()
         disableConcurrentBuilds()
@@ -197,6 +204,41 @@ pipeline {
                         kubectl -n monitoring get events --sort-by=.lastTimestamp | tail -30 || true
                     '''
                 }
+            }
+        }
+
+        stage('Cleanup') {
+            when { expression { params.RUN_CLEANUP != false } }
+            steps {
+                script {
+                    def minutes = (params.CLEANUP_DELAY_MINUTES ?: '10').toInteger()
+                    echo "Cleanup starts in ${minutes} minutes. Check the store and Grafana now."
+                    sleep time: minutes, unit: 'MINUTES'
+                }
+                sh '''
+                    echo "== Kubernetes: autoscalers, deployments, services and storage claim =="
+                    kubectl -n mini-store delete hpa,deployments,services,pvc --all --timeout=180s
+                    echo "== Kubernetes: Prometheus and Grafana =="
+                    kubectl delete -f monitoring-ready/ --ignore-not-found --timeout=180s
+                    echo "== Kubernetes: namespace and persistent volume =="
+                    kubectl delete -f k8s-ready/ --ignore-not-found --timeout=180s
+                    minikube ssh -- sudo rm -rf /data/mini-store-postgres
+                    minikube image ls | grep mini-store | xargs -r -n1 minikube image rm || true
+                '''
+                sh '''
+                    echo "== Docker: containers, volumes and images of the store =="
+                    docker ps -aq --filter name=mini-store | xargs -r docker rm -f
+                    docker volume ls -q --filter name=mini-store | xargs -r docker volume rm
+                    docker images --format '{{.Repository}}:{{.Tag}}' | grep mini-store | xargs -r docker rmi -f
+                    docker image prune -f
+                '''
+                sh '''
+                    echo "== What is left =="
+                    kubectl get namespaces
+                    kubectl get pv
+                    docker ps -a
+                    docker images
+                '''
             }
         }
     }

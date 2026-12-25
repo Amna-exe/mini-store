@@ -46,6 +46,52 @@ pipeline {
                 }
             }
         }
+
+        stage('Unit Tests') {
+            agent {
+                docker {
+                    image 'python:3.13-slim'
+                    reuseNode true
+                }
+            }
+            steps {
+                sh '''
+                    rm -rf reports && mkdir reports
+                    failed=0
+                    for s in product-service order-service frontend; do
+                        (cd $s && ../.venvs/$s/bin/python -m pytest --junitxml=../reports/$s.xml) || failed=1
+                    done
+                    exit $failed
+                '''
+            }
+            post {
+                always { junit 'reports/*.xml' }
+            }
+        }
+
+        stage('Docker Images') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub',
+                        usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_TOKEN')]) {
+                    sh '''
+                        for s in product-service order-service frontend; do
+                            image="$DOCKER_USER/mini-store-$s"
+                            docker build -t "$image:$BUILD_NUMBER" -t "$image:latest" "$s"
+                        done
+
+                        echo "$DOCKER_TOKEN" | docker login -u "$DOCKER_USER" --password-stdin
+                        for s in product-service order-service frontend; do
+                            image="$DOCKER_USER/mini-store-$s"
+                            docker push "$image:$BUILD_NUMBER"
+                            docker push "$image:latest"
+                        done
+                    '''
+                }
+            }
+            post {
+                always { sh 'docker logout' }
+            }
+        }
     }
 
     post {

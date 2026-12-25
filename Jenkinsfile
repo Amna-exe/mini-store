@@ -160,6 +160,45 @@ pipeline {
                 }
             }
         }
+
+        stage('Prometheus and Grafana') {
+            steps {
+                sh '''
+                    # A new hash restarts the pods only when these files change.
+                    hash=$(cat monitoring/* | sha1sum | cut -c1-12)
+                    rm -rf monitoring-ready && mkdir monitoring-ready
+                    cp monitoring/*.yaml monitoring-ready/
+                    sed -i "s/CONFIG_HASH/$hash/g" monitoring-ready/*.yaml
+
+                    kubectl apply -f monitoring-ready/00-namespace.yaml
+                    kubectl -n monitoring create configmap prometheus-config \\
+                        --from-file=monitoring/prometheus.yml --dry-run=client -o yaml | kubectl apply -f -
+                    kubectl -n monitoring create configmap grafana-dashboards \\
+                        --from-file=monitoring/grafana-dashboard.json --dry-run=client -o yaml | kubectl apply -f -
+                    # Create a random Grafana password, the first time only.
+                    if ! kubectl -n monitoring get secret grafana-secret > /dev/null 2>&1; then
+                        tr -d '\\n' < /proc/sys/kernel/random/uuid |
+                            kubectl -n monitoring create secret generic grafana-secret --from-file=password=/dev/stdin
+                    fi
+                    kubectl apply -f monitoring-ready/
+
+                    for d in kube-state-metrics prometheus grafana; do
+                        kubectl -n monitoring rollout status deployment/$d --timeout=300s
+                    done
+                    kubectl -n monitoring get pods,services
+                    curl -fsS --retry 10 --retry-delay 3 --retry-all-errors http://localhost:30090/-/ready
+                    curl -fsS --retry 10 --retry-delay 3 --retry-all-errors http://localhost:30300/api/health
+                '''
+            }
+            post {
+                failure {
+                    sh '''
+                        kubectl -n monitoring get pods || true
+                        kubectl -n monitoring get events --sort-by=.lastTimestamp | tail -30 || true
+                    '''
+                }
+            }
+        }
     }
 
     post {

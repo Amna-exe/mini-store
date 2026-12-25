@@ -65,7 +65,7 @@ spec:
                 command: ["sleep", "5"]
           resources:
             requests:
-              cpu: 100m
+              cpu: 80m
               memory: 96Mi
             limits:
               cpu: 250m
